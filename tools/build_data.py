@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the app's data files from public-domain / CC-BY sources.
 
-Usage: python3 tools/build_data.py SRC_DIR OUT_DIR
+Usage: python3 tools/build_data.py SRC_DIR OUT_DIR [--skip=calvin]
 SRC_DIR must hold clones of:
   tb/            thiagobodruk/bible            (개역한글 ko_krv, KJV, ASV)
   STEPBible-Data/ STEPBible/STEPBible-Data     (TAHOT, TAGNT, TBESH, TBESG, TEHMC, TEGMC)
@@ -12,6 +12,7 @@ import glob, gzip, json, os, re, sqlite3, sys
 from collections import defaultdict
 
 SRC, OUT = sys.argv[1], sys.argv[2]
+SKIP = set(a[7:] for a in sys.argv[3:] if a.startswith("--skip="))  # e.g. --skip=calvin
 os.makedirs(OUT, exist_ok=True)
 
 STEP = "Gen Exo Lev Num Deu Jos Jdg Rut 1Sa 2Sa 1Ki 2Ki 1Ch 2Ch Ezr Neh Est Job Psa Pro Ecc Sng Isa Jer Lam Ezk Dan Hos Jol Amo Oba Jon Mic Nam Hab Zep Hag Zec Mal Mat Mrk Luk Jhn Act Rom 1Co 2Co Gal Eph Php Col 1Th 2Th 1Ti 2Ti Tit Phm Heb Jas 1Pe 2Pe 1Jn 2Jn 3Jn Jud Rev".split()
@@ -26,7 +27,7 @@ def load(p):
 def write(name, obj):
     raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode()
     with open(os.path.join(OUT, name), "wb") as f:
-        f.write(gzip.compress(raw, 9, mtime=0))
+        f.write(raw)
     return len(raw)
 
 # ---------- translations ----------
@@ -190,7 +191,7 @@ for f in glob.glob(f"{SRC}/STEPBible-Data/Lexicons/TBES*.txt"):
             continue
         defin = re.sub(r"<ref='[^']*'>([^<]*)</ref>", r"\1", p[7]).strip()
         lex[key] = [p[3], p[4], p[5], p[6], defin]
-n = write("lex.bin", lex)
+n = write("lex.json", lex)
 print("lexicon", len(lex), n)
 
 # ---------- cross references ----------
@@ -203,7 +204,7 @@ for f in sorted(glob.glob(f"{SRC}/bible_databases/formats/sqlite/extras/cross_re
         xref[EIDX[fb]][f"{fc}:{fv}"].append((votes, EIDX[tb], tc, tv, te if te and te != tv else 0))
 
 # ---------- commentaries ----------
-COMS = ["scofield", "gaebelein", "fbmeyer", "calvin"]
+COMS = [c for c in ["scofield", "gaebelein", "fbmeyer", "calvin"] if c not in SKIP]
 def load_com(cid, bi):
     out = {}
     for f in glob.glob(f"{SRC}/pcd/c/{cid}/{USFM[bi]}/*.json"):
@@ -241,14 +242,14 @@ for bi in range(66):
         if cc:
             com[cid] = cc
     data = {"t": {k: texts[k][bi]["chapters"] for k in VERS if k != "krv"}, "o": o, "x": x, "m": com}
-    n = write(f"b{bi+1:02d}.bin", data)
+    n = write(f"b{bi+1:02d}.json", data)
     total += n
     books.append({"id": USFM[bi], "ko": krv["name"], "en": ENG[bi], "ch": nch,
                   "vc": [len(ch) for ch in krv["chapters"]]})
 print("books raw", total)
-print("krv", write("krv.bin", [b["chapters"] for b in texts["krv"]]))
+print("krv", write("krv.json", [b["chapters"] for b in texts["krv"]]))
 json.dump({"books": books, "morph": used_morph,
            "versions": {"krv": "개역한글", "kjv": "KJV", "asv": "ASV (1901)"},
-           "commentaries": {"scofield": "스코필드 주석 (1917)", "gaebelein": "개블라인 주석", "fbmeyer": "F.B. 마이어 묵상 주석", "calvin": "칼빈 주석"}},
+           "commentaries": {k: v for k, v in {"scofield": "스코필드 주석 (1917)", "gaebelein": "개블라인 주석", "fbmeyer": "F.B. 마이어 묵상 주석", "calvin": "칼빈 주석"}.items() if k in COMS}},
           open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print("morph codes", len(used_morph))

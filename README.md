@@ -16,7 +16,7 @@ python3 -m http.server 8000   # http://localhost:8000
 
 ## 데이터 다시 만들기
 
-`tools/build_data.py`가 아래 공개 자료에서 `data/`를 생성합니다 (스크립트 상단 주석 참고).
+`tools/build_data.py`가 아래 공개 자료에서 `data/`를 생성합니다 (스크립트 상단 주석 참고). `--skip=calvin`을 주면 칼빈 주석을 빼고 만듭니다.
 
 | 자료 | 출처 | 라이선스 |
 |---|---|---|

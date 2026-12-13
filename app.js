@@ -28,7 +28,7 @@ const idb = (() => {
 
 const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2200); };
 
-async function gz(url, onProgress) {
+async function getJSON(url, onProgress) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(url + ' ' + r.status);
   let body = r.body;
@@ -36,8 +36,7 @@ async function gz(url, onProgress) {
     let n = 0;
     body = body.pipeThrough(new TransformStream({ transform(ch, c) { n += ch.length; onProgress(n); c.enqueue(ch); } }));
   }
-  const text = await new Response(body.pipeThrough(new DecompressionStream('gzip'))).text();
-  return JSON.parse(text);
+  return JSON.parse(await new Response(body).text());
 }
 
 // ---------- state ----------
@@ -63,14 +62,14 @@ const longRef = (b, c, v) => `${META.books[b].ko} ${c}장${v ? ' ' + v + '절' :
 
 function loadBook(b) {
   if (!bookCache.has(b)) {
-    const p = gz(`data/b${String(b + 1).padStart(2, '0')}.bin`).catch(e => { bookCache.delete(b); throw e; });
+    const p = getJSON(`data/b${String(b + 1).padStart(2, '0')}.json`).catch(e => { bookCache.delete(b); throw e; });
     bookCache.set(b, p);
   }
   return bookCache.get(b);
 }
 async function loadLex() {
   if (!LEX) {
-    LEX = gz('data/lex.bin');
+    LEX = getJSON('data/lex.json');
     LEX = await LEX;
     lexBase = {};
     for (const k of Object.keys(LEX)) { const base = k.slice(0, 5); (lexBase[base] ||= []).push(k); }
@@ -504,7 +503,7 @@ window.addEventListener('hashchange', () => {
   applyFs();
   try {
     META = await (await fetch('data/meta.json')).json();
-    KRV = await gz('data/krv.bin', n => { $('#loading').textContent = `개역한글 본문을 불러오는 중… ${(n / 1048576).toFixed(1)} MB`; });
+    KRV = await getJSON('data/krv.json', n => { $('#loading').textContent = `개역한글 본문을 불러오는 중… ${(n / 1048576).toFixed(1)} MB`; });
   } catch (e) {
     $('#loading').textContent = '성경 데이터를 불러오지 못했습니다. 새로고침해 주세요.';
     console.error(e); return;
