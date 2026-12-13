@@ -285,14 +285,14 @@ function showWord(i) {
   document.querySelectorAll('.w').forEach(x => x.classList.toggle('on', +x.dataset.w === i));
   const w = curWords[i]; const isHeb = S.b < 39;
   const segs = w[4] || [];
-  let html = `<div class="lex"><h4 class="${isHeb ? 'heb' : 'gk'}" dir="auto">${esc(w[0])}</h4><div class="meta">${esc(w[1])} · “${esc(w[2])}”</div>`;
+  let html = `<div class="lex"><h4 class="${isHeb ? 'heb' : 'gk'}" dir="auto">${esc(w[0])}</h4><div class="meta">${esc(w[1])}</div><div class="kmean">뜻: <b>${esc(w[2])}</b>${w[6] && w[6] !== w[2] ? `<small>(${esc(w[6])})</small>` : ''}</div>`;
   for (const [sid, code] of segs) {
     const f = lexFind(sid);
     const e = f ? f[1] : null;
     const isMain = sid === w[3] || segs.length === 1;
-    html += `<div class="seg"><div class="sh"><b class="${isHeb ? 'heb' : 'gk'}">${esc(e ? e[0] : '')}</b><span>${esc(e ? e[1] : '')}</span><span>${esc(sid)}</span>${e ? `<span>${esc(e[3])}</span>` : ''}</div>`;
+    html += `<div class="seg"><div class="sh"><b class="${isHeb ? 'heb' : 'gk'}">${esc(e ? e[0] : '')}</b><span>${esc(e ? e[1] : '')}</span><span>${esc(sid)}</span></div>${e ? `<div class="ko">${esc(e[5] || e[3])}</div>` : ''}`;
     html += morphChips(code);
-    if (e && isMain && e[4]) html += `<div class="def">${cleanDef(e[4])}</div>`;
+    if (e && isMain && e[4]) html += `<details class="def"><summary>영어 원문 뜻풀이 (${esc(e[3])})</summary>${cleanDef(e[4])}</details>`;
     html += '</div>';
   }
   html += `<p class="hint">원어사전: STEPBible TBESH/TBESG (CC BY) · 문법 분석: TAHOT/TAGNT</p></div>`;

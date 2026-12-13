@@ -191,8 +191,7 @@ for f in glob.glob(f"{SRC}/STEPBible-Data/Lexicons/TBES*.txt"):
             continue
         defin = re.sub(r"<ref='[^']*'>([^<]*)</ref>", r"\1", p[7]).strip()
         lex[key] = [p[3], p[4], p[5], p[6], defin]
-n = write("lex.json", lex)
-print("lexicon", len(lex), n)
+print("lexicon", len(lex))
 
 # ---------- cross references ----------
 xref = [defaultdict(list) for _ in range(66)]
@@ -219,6 +218,35 @@ def load_com(cid, bi):
         if ent:
             out[os.path.basename(f)[:-5]] = ent
     return out
+
+# ---------- Korean glosses ----------
+KOG = {}
+_kp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ko_glosses.tsv")
+for line in open(_kp, encoding="utf-8"):
+    if line.startswith("#") or "\t" not in line:
+        continue
+    en, ko = line.rstrip("\n").split("\t", 1)
+    KOG[en] = ko
+lexbase = defaultdict(list)
+for k in lex:
+    lexbase[k[:5]].append(k)
+def lex_key(sid):
+    if sid in lex:
+        return sid
+    c = lexbase.get(sid[:5])
+    return c[0] if c else None
+for k, e in lex.items():
+    e.append(KOG.get(e[3].strip(), ""))
+write("lex.json", lex)
+for bo in orig:
+    for ch in bo.values():
+        for words in ch.values():
+            for w in words:
+                k = lex_key(w[3])
+                ko = KOG.get(lex[k][3].strip(), "") if k else ""
+                tr = 1 if len(w) > 5 else 0
+                en = w[2]
+                w[2:] = [ko or en, w[3], w[4], tr, en]
 
 # ---------- books ----------
 books = []

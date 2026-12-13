@@ -123,3 +123,6 @@ aside[hidden]{display:none}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:60}
 #toast.show{opacity:1}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.lex .kmean{font-size:17px;margin:0 0 10px}.lex .kmean b{color:var(--wine2)}.lex .kmean small{color:var(--mute);font-size:12px;margin-left:6px}
+.seg .ko{font-size:15px;font-weight:600;margin:0 0 6px}
+details.def summary{cursor:pointer;color:var(--mute);font-size:13px}
