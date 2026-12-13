@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>말씀 성경</title>
+<meta name="claude:search" content="개역한글 성경을 읽고, 절을 누르면 관주, 히브리어·헬라어 원어와 원어사전(품사·성·수·격 등 문법 분석), 주석, 다른 역본 대조를 무료로 볼 수 있는 한국어 성경 앱입니다. 책과 장을 골라 읽고, 전체 검색과 형광펜, 역본 파일 가져오기를 지원합니다. 성경 읽기 앱, 원어 성경, 스트롱 사전, 관주 성경과 비슷합니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@400;600&family=Noto+Serif+Hebrew:wght@400;600&family=Gentium+Book+Plus:wght@400;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="bar">
+    <button id="prev" class="icon" aria-label="이전 장">‹</button>
+    <button id="where" class="where">성경 불러오는 중…</button>
+    <button id="next" class="icon" aria-label="다음 장">›</button>
+    <span class="grow"></span>
+    <button id="openSearch" class="icon" aria-label="검색"><svg viewBox="0 0 24 24" width="22" height="22"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <button id="openSettings" class="icon" aria-label="설정"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+  </div>
+  <div class="vers" id="vers" role="tablist" aria-label="역본"></div>
+</header>
+
+<div id="layout">
+  <main id="reader" aria-live="polite">
+    <p class="loading" id="loading">개역한글 본문을 불러오는 중…</p>
+  </main>
+  <aside id="panel" hidden>
+    <div class="phead">
+      <strong id="pref"></strong>
+      <span class="grow"></span>
+      <button class="icon" id="pclose" aria-label="닫기">✕</button>
+    </div>
+    <div class="pverse" id="pverse"></div>
+    <div class="ptools" id="ptools"></div>
+    <div class="tabs" role="tablist">
+      <button data-tab="x" class="on">관주</button>
+      <button data-tab="o">원어</button>
+      <button data-tab="m">주석</button>
+      <button data-tab="c">역본 대조</button>
+    </div>
+    <div class="pbody" id="pbody"></div>
+  </aside>
+</div>
+
+<div class="sheet" id="picker" hidden>
+  <div class="sbox">
+    <div class="phead"><strong id="pkTitle">성경 선택</strong><span class="grow"></span><button class="icon" data-close aria-label="닫기">✕</button></div>
+    <div id="pkBody"></div>
+  </div>
+</div>
+
+<div class="sheet" id="search" hidden>
+  <div class="sbox">
+    <div class="phead"><strong>검색 (개역한글)</strong><span class="grow"></span><button class="icon" data-close aria-label="닫기">✕</button></div>
+    <form id="sform"><input id="sq" type="search" placeholder="예: 세례, 여호와의 사자, 요 3:16" autocomplete="off"><select id="sscope"><option value="all">전체</option><option value="ot">구약</option><option value="nt">신약</option><option value="book">현재 책</option></select><button>찾기</button></form>
+    <div id="sres"></div>
+  </div>
+</div>
+
+<div class="sheet" id="settings" hidden>
+  <div class="sbox">
+    <div class="phead"><strong>설정</strong><span class="grow"></span><button class="icon" data-close aria-label="닫기">✕</button></div>
+    <div class="set">
+      <label>글자 크기 <input type="range" id="fs" min="14" max="30" step="1"></label>
+      <label class="chk"><input type="checkbox" id="inter"> 본문 아래에 원어 행간(인터리니어) 표시</label>
+      <h3>함께 볼 대조 역본</h3>
+      <p class="hint">선택한 역본이 각 절 아래에 함께 표시됩니다.</p>
+      <div id="cmpList" class="checks"></div>
+      <h3>역본 가져오기 (개역개정 · 새번역 · NASB · ESV 등)</h3>
+      <p class="hint">개역개정·새번역(대한성서공회), NASB(Lockman), ESV(Crossway)는 저작권이 있어 앱에 기본 포함할 수 없습니다. 정식으로 갖고 계신 본문 파일을 불러오면 이 기기 안에서만 저장해 함께 볼 수 있습니다.</p>
+      <div class="imp">
+        <input id="impName" placeholder="역본 이름 (예: 개역개정)">
+        <input id="impFile" type="file" accept=".json,.txt,.tsv,.csv">
+        <button id="impBtn">가져오기</button>
+      </div>
+      <details class="hint"><summary>지원하는 파일 형식</summary>
+        <ul>
+          <li>텍스트: 한 줄에 한 절 — <code>창1:1 태초에 하나님이…</code>, <code>창 1:1 …</code>, <code>Gen 1:1 …</code>, <code>John 3:16 …</code></li>
+          <li>탭 구분: <code>책번호(1~66)⇥장⇥절⇥본문</code></li>
+          <li>JSON: 66권 배열 <code>[{"chapters":[["1절","2절"],…]},…]</code> 또는 <code>{"Genesis":{"1":{"1":"…"}}}</code></li>
+        </ul>
+      </details>
+      <div id="impMsg" class="hint"></div>
+      <div id="impList"></div>
+      <h3>ESV 공식 API</h3>
+      <p class="hint">Crossway가 비상업 용도로 무료 API 키를 발급합니다(api.esv.org). 키를 넣으면 ESV를 대조 역본으로 불러옵니다. Claude 미리보기 화면은 외부 접속이 막혀 있어, 이 앱을 직접 호스팅했을 때 동작합니다.</p>
+      <div class="imp"><input id="esvKey" placeholder="ESV API 키"><button id="esvSave">저장</button></div>
+      <h3>자료 출처</h3>
+      <ul class="hint src">
+        <li>개역한글(1961) — 저작권 보호기간 만료</li>
+        <li>KJV, ASV(1901) — 퍼블릭 도메인</li>
+        <li>원어 본문·형태 분석·원어사전 — STEPBible.org TAHOT/TAGNT/TBESH/TBESG (CC BY 4.0, Tyndale House)</li>
+        <li>관주 — OpenBible.info 교차 참조 (CC BY)</li>
+        <li>주석 — 스코필드(1917), 개블라인, F.B. 마이어, 칼빈 (퍼블릭 도메인, 영어 원문)</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
