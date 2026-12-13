@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>말씀 성경</title>
-<meta name="claude:search" content="개역한글 성경을 읽고, 절을 누르면 관주, 히브리어·헬라어 원어와 원어사전(품사·성·수·격 등 문법 분석), 주석, 다른 역본 대조를 무료로 볼 수 있는 한국어 성경 앱입니다. 책과 장을 골라 읽고, 전체 검색과 형광펜, 역본 파일 가져오기를 지원합니다. 성경 읽기 앱, 원어 성경, 스트롱 사전, 관주 성경과 비슷합니다.">
+<meta name="claude:search" content="개역한글 성경을 읽고, 절을 누르면 소제목, 예수님 말씀 붉은 글씨, 관주, 히브리어·헬라어 원어와 한글 원어사전(품사·성·수·격 등 문법 분석), 개혁주의 주석(칼빈·매튜 헨리), 성경 배경과 지명 해설, 다른 역본 대조를 무료로 볼 수 있는 한국어 성경 앱입니다. 책과 장을 골라 읽고, 전체 검색과 형광펜, 역본 파일 가져오기를 지원합니다. 성경 읽기 앱, 원어 성경, 스트롱 사전, 관주 성경과 비슷합니다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@400;600&family=Noto+Serif+Hebrew:wght@400;600&family=Gentium+Book+Plus:wght@400;700&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -38,7 +38,8 @@
       <button data-tab="x" class="on">관주</button>
       <button data-tab="o">원어</button>
       <button data-tab="m">주석</button>
-      <button data-tab="c">역본 대조</button>
+      <button data-tab="g">배경</button>
+      <button data-tab="c">대조</button>
     </div>
     <div class="pbody" id="pbody"></div>
   </aside>
@@ -64,11 +65,14 @@
     <div class="phead"><strong>설정</strong><span class="grow"></span><button class="icon" data-close aria-label="닫기">✕</button></div>
     <div class="set">
       <label>글자 크기 <input type="range" id="fs" min="14" max="30" step="1"></label>
+      <label class="chk"><input type="checkbox" id="optHead"> 소제목 표시</label>
+      <label class="chk"><input type="checkbox" id="optRed"> 예수님 말씀을 붉은 글씨로</label>
+      <label class="chk"><input type="checkbox" id="optXm"> 관주 표시(ㄱ·ㄴ·ㄷ) 보이기</label>
       <label class="chk"><input type="checkbox" id="inter"> 본문 아래에 원어 행간(인터리니어) 표시</label>
       <h3>함께 볼 대조 역본</h3>
       <p class="hint">선택한 역본이 각 절 아래에 함께 표시됩니다.</p>
       <div id="cmpList" class="checks"></div>
-      <h3>역본 가져오기 (개역개정 · 새번역 · NASB · ESV 등)</h3>
+      <h3 id="impHead">역본 가져오기 (개역개정 · 새번역 · NASB · ESV 등)</h3>
       <p class="hint">개역개정·새번역(대한성서공회), NASB(Lockman), ESV(Crossway)는 저작권이 있어 앱에 기본 포함할 수 없습니다. 정식으로 갖고 계신 본문 파일을 불러오면 이 기기 안에서만 저장해 함께 볼 수 있습니다.</p>
       <div class="imp">
         <input id="impName" placeholder="역본 이름 (예: 개역개정)">
@@ -90,10 +94,12 @@
       <h3>자료 출처</h3>
       <ul class="hint src">
         <li>개역한글(1961) — 저작권 보호기간 만료</li>
-        <li>KJV, ASV(1901) — 퍼블릭 도메인</li>
+        <li>BSB(Berean Standard Bible, 2023) — 퍼블릭 도메인. 소제목과 예수님 말씀(붉은 글씨) 위치도 BSB 자료를 바탕으로 하며, 소제목은 한글로 옮겼습니다.</li>
+        <li>KJV(1611/1769), ASV(American Standard Version, 1901) — 퍼블릭 도메인. ASV는 ESV와 다른 역본입니다.</li>
         <li>원어 본문·형태 분석·원어사전 — STEPBible.org TAHOT/TAGNT/TBESH/TBESG (CC BY 4.0, Tyndale House)</li>
         <li>관주 — OpenBible.info 교차 참조 (CC BY)</li>
-        <li>주석 — 스코필드(1917), 개블라인, F.B. 마이어, 칼빈 (퍼블릭 도메인, 영어 원문)</li>
+        <li>주석 — 개혁주의·장로교 전통: 칼빈 주석, 매튜 헨리 주석 전집, 제미슨·포셋·브라운(JFB) 주석 (CrossWire SWORD 모듈, 퍼블릭 도메인), 제네바 성경 난외주 1560 (CC0). 모두 영어 원문입니다.</li>
+        <li>배경 — 각 권 개관과 성경 지명 해설은 이 앱에서 한글로 새로 작성했습니다 (개혁주의·전통적 견해 기준).</li>
       </ul>
     </div>
   </div>

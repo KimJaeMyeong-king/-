@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """Build the app's data files from public-domain / CC-BY sources.
 
-Usage: python3 tools/build_data.py SRC_DIR OUT_DIR [--skip=calvin]
-SRC_DIR must hold clones of:
-  tb/            thiagobodruk/bible            (개역한글 ko_krv, KJV, ASV)
-  STEPBible-Data/ STEPBible/STEPBible-Data     (TAHOT, TAGNT, TBESH, TBESG, TEHMC, TEGMC)
-  bible_databases/ scrollmapper/bible_databases (openbible.info cross references)
-  pcd/           thefrenchpressed/pillar-commentary-data (public-domain commentaries)
+Usage: python3 tools/build_data.py SRC_DIR OUT_DIR [--skip=calvin,mhc]
+SRC_DIR must hold:
+  tb/              thiagobodruk/bible            (개역한글 ko_krv, KJV, ASV)
+  STEPBible-Data/  STEPBible/STEPBible-Data      (TAHOT, TAGNT, TBESH, TBESG, TEHMC, TEGMC)
+  bible_databases/ scrollmapper/bible_databases  (openbible.info cross references)
+  bsb.json         tools/extract_bsb.py 결과     (BSB 본문·소제목·예수님 말씀; LetsChurch/bsb-enriched)
+  sword/{calvin,mhc,jfb}.json  tools/extract_sword.py 결과 (CrossWire 주석 모듈)
+  geneva-1560-modern.json      Tyborgz/geneva-bible-1560-modern-spelling (CC0, 제네바 성경 난외주)
+Every data file is written as a JSON string holding base64(gzip(JSON)); the app inflates it.
 """
+import base64
 import glob, gzip, json, os, re, sqlite3, sys
 from collections import defaultdict
 
 SRC, OUT = sys.argv[1], sys.argv[2]
-SKIP = set(a[7:] for a in sys.argv[3:] if a.startswith("--skip="))  # e.g. --skip=calvin
+SKIP = set(x for a in sys.argv[3:] if a.startswith("--skip=") for x in a[7:].split(","))
 os.makedirs(OUT, exist_ok=True)
 
 STEP = "Gen Exo Lev Num Deu Jos Jdg Rut 1Sa 2Sa 1Ki 2Ki 1Ch 2Ch Ezr Neh Est Job Psa Pro Ecc Sng Isa Jer Lam Ezk Dan Hos Jol Amo Oba Jon Mic Nam Hab Zep Hag Zec Mal Mat Mrk Luk Jhn Act Rom 1Co 2Co Gal Eph Php Col 1Th 2Th 1Ti 2Ti Tit Phm Heb Jas 1Pe 2Pe 1Jn 2Jn 3Jn Jud Rev".split()
@@ -26,9 +30,10 @@ def load(p):
 
 def write(name, obj):
     raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode()
+    packed = b'"' + base64.b64encode(gzip.compress(raw, 9, mtime=0)) + b'"'
     with open(os.path.join(OUT, name), "wb") as f:
-        f.write(raw)
-    return len(raw)
+        f.write(packed)
+    return len(packed)
 
 # ---------- translations ----------
 VERS = {"krv": "ko_krv", "kjv": "en_kjv", "asv": "en_asv"}
@@ -202,22 +207,45 @@ for f in sorted(glob.glob(f"{SRC}/bible_databases/formats/sqlite/extras/cross_re
             continue
         xref[EIDX[fb]][f"{fc}:{fv}"].append((votes, EIDX[tb], tc, tv, te if te and te != tv else 0))
 
-# ---------- commentaries ----------
-COMS = [c for c in ["scofield", "gaebelein", "fbmeyer", "calvin"] if c not in SKIP]
+# ---------- commentaries (개혁주의·장로교 전통) ----------
+COM_NAMES = {"calvin": "칼빈 주석 (장 칼뱅, 1509–1564)", "mhc": "매튜 헨리 주석 (장로교, 1706–1721)",
+             "jfb": "JFB 주석 (제미슨·포셋·브라운, 1871)", "gen": "제네바 성경 난외주 (1560)"}
+COMS = [c for c in COM_NAMES if c not in SKIP]
+sword = {c: load(f"{SRC}/sword/{c}.json") for c in ("calvin", "mhc", "jfb") if c in COMS}
+geneva = {}
+if "gen" in COMS:
+    GIDS = {x: i for i, x in enumerate(USFM)}
+    for gb in load(f"{SRC}/geneva-1560-modern.json")["books"]:
+        if gb["id"] not in GIDS:
+            continue
+        ent = {"i": " ".join(gb.get("argument") or []) if isinstance(gb.get("argument"), list) else "", "c": {}}
+        for ch in gb["chapters"]:
+            n = re.sub(r"\D", "", str(ch.get("n") or ch.get("title", "")))
+            if not n:
+                continue
+            notes = defaultdict(list)
+            for nt in ch.get("notes", []):
+                if nt["kind"] in ("study", "gloss") and nt.get("verse"):
+                    t = nt["text"].strip()
+                    if t and t != "[…]":
+                        notes[nt["verse"]].append(("" if nt["kind"] == "study" else "또는: ") + t)
+            ent["c"][n] = {"s": ch.get("summary", ""), "v": dict(notes)}
+        geneva[GIDS[gb["id"]]] = ent
+
 def load_com(cid, bi):
-    out = {}
-    for f in glob.glob(f"{SRC}/pcd/c/{cid}/{USFM[bi]}/*.json"):
-        ch = load(f)["chapter"]
-        ent = {}
-        if ch.get("introduction"):
-            ent["i"] = ch["introduction"]
-        for x in ch.get("content", []):
-            t = "\n\n".join(y.get("text", "") for y in x.get("content", []) if isinstance(y, dict)).strip()
-            if t:
-                ent.setdefault("v", {})[str(x.get("number"))] = t
-        if ent:
-            out[os.path.basename(f)[:-5]] = ent
-    return out
+    if cid == "gen":
+        return geneva.get(bi)
+    return sword[cid].get(str(bi + 1)) or None
+
+# ---------- BSB: 본문, 소제목(한글), 예수님 말씀 ----------
+bsb = load(f"{SRC}/bsb.json")
+KOH = {}
+for line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ko_headings.tsv"), encoding="utf-8"):
+    if "\t" in line:
+        en, ko = line.rstrip("\n").split("\t", 1)
+        KOH[en] = ko
+miss = sum(1 for b in bsb.values() for h in b["h"] if h[2] not in KOH)
+print("headings without Korean:", miss)
 
 # ---------- Korean glosses ----------
 KOG = {}
@@ -269,15 +297,22 @@ for bi in range(66):
         cc = load_com(cid, bi)
         if cc:
             com[cid] = cc
-    data = {"t": {k: texts[k][bi]["chapters"] for k in VERS if k != "krv"}, "o": o, "x": x, "m": com}
+    bb = bsb[str(bi + 1)]
+    t = {k: texts[k][bi]["chapters"] for k in VERS if k != "krv"}
+    t["bsb"] = bb["t"]
+    heads = [[c, v, KOH.get(h, h), h] for c, v, h in bb["h"]]
+    data = {"t": t, "o": o, "x": x, "h": heads, "wj": bb["wj"]}
     n = write(f"b{bi+1:02d}.json", data)
     total += n
+    if com:
+        total += write(f"m{bi+1:02d}.json", com)
     books.append({"id": USFM[bi], "ko": krv["name"], "en": ENG[bi], "ch": nch,
                   "vc": [len(ch) for ch in krv["chapters"]]})
 print("books raw", total)
 print("krv", write("krv.json", [b["chapters"] for b in texts["krv"]]))
 json.dump({"books": books, "morph": used_morph,
-           "versions": {"krv": "개역한글", "kjv": "KJV", "asv": "ASV (1901)"},
-           "commentaries": {k: v for k, v in {"scofield": "스코필드 주석 (1917)", "gaebelein": "개블라인 주석", "fbmeyer": "F.B. 마이어 묵상 주석", "calvin": "칼빈 주석"}.items() if k in COMS}},
+           "versions": {"krv": "개역한글", "bsb": "BSB", "kjv": "KJV", "asv": "ASV"},
+           "commentaries": {k: COM_NAMES[k] for k in COMS},
+           "ko": load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ko_background.json"))},
           open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print("morph codes", len(used_morph))

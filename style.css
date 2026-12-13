@@ -126,3 +126,23 @@ aside[hidden]{display:none}
 .lex .kmean{font-size:17px;margin:0 0 10px}.lex .kmean b{color:var(--wine2)}.lex .kmean small{color:var(--mute);font-size:12px;margin-left:6px}
 .seg .ko{font-size:15px;font-weight:600;margin:0 0 6px}
 details.def summary{cursor:pointer;color:var(--mute);font-size:13px}
+/* headings, words of Jesus, cross-reference marks */
+.sec{font:700 calc(var(--fs)*.82)/1.4 "Noto Sans KR",sans-serif;color:var(--wine2);margin:22px 0 6px;letter-spacing:-.01em}
+.sec+.sec{margin-top:0}
+.wj{color:light-dark(#c0182c,#ff7a86)}
+.v .alt .wj{color:light-dark(#b0404c,#ff9aa3)}
+.v sup.xm{font:700 .58em "Noto Sans KR",sans-serif;color:var(--teal);margin:0 0 0 .2em;vertical-align:.55em;cursor:pointer;padding:0 2px}
+.csub .intro{border:1px solid var(--line);background:var(--soft);color:var(--wine2);border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600}
+.cpick{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 6px}
+.cpick button{border:1px solid var(--line);background:none;border-radius:99px;padding:5px 12px;font-size:13px;min-height:32px}
+.cpick button.on{background:var(--wine2);color:light-dark(#fff,#1a1013);border-color:var(--wine2);font-weight:700}
+.ctext{font-size:15px;line-height:1.75}
+.ctext h5{font-size:14px;margin:14px 0 4px;color:var(--wine2)}
+.ctext sup{font-size:.7em;color:var(--mute)}
+.crange{color:var(--teal)}
+.place{border-bottom:1px solid var(--line);padding:8px 0}
+.place b{color:var(--wine2);font-size:15px}
+.place p{margin:3px 0 0;font-size:14px;line-height:1.65}
+dl.intro{margin:4px 0;font-size:14px;line-height:1.7}
+dl.intro dt{font-weight:700;color:var(--teal);margin-top:8px;font-size:13px}
+dl.intro dd{margin:2px 0 0}

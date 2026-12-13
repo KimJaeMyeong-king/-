@@ -36,12 +36,19 @@ async function getJSON(url, onProgress) {
     let n = 0;
     body = body.pipeThrough(new TransformStream({ transform(ch, c) { n += ch.length; onProgress(n); c.enqueue(ch); } }));
   }
-  return JSON.parse(await new Response(body).text());
+  let txt = await new Response(body).text();
+  if (txt[0] === '"') txt = await inflate(JSON.parse(txt));
+  return JSON.parse(txt);
+}
+// data files are stored as base64(gzip(JSON)) to stay small
+async function inflate(b64) {
+  const bin = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0));
+  return new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
 }
 
 // ---------- state ----------
 let META, KRV, LEX = null, lexBase = null;
-const bookCache = new Map();
+const bookCache = new Map(), comCache = new Map();
 const userVers = {};        // id -> {name, books}
 const esvCache = new Map();
 const S = {
@@ -51,11 +58,16 @@ const S = {
   fs: store.get('fs', 19),
   inter: store.get('inter', false),
   hl: store.get('hl', {}),
-  com: store.get('com', 'scofield'),
+  com: store.get('com2', 'calvin'),
+  head: store.get('head', true),
+  red: store.get('red', true),
+  xm: store.get('xm', true),
   esvKey: store.get('esvKey', ''),
 };
 
 const versionName = id => id === 'esv' ? 'ESV' : (META.versions[id] || userVers[id]?.name || id);
+const VER_DESC = { krv: '개역한글(1961)', bsb: 'BSB · 베리안 표준역(2023, 현대 영어)', kjv: 'KJV · 킹제임스(1611/1769)', asv: 'ASV · 미국표준역(1901) — ESV와는 다른 역본', esv: 'ESV · 영어표준역' };
+const isEnglish = id => ['bsb', 'kjv', 'asv', 'esv'].includes(id) || /^[\x00-\x7F]*$/.test(userVers[id]?.books?.[0]?.[0]?.[0] || 'ㄱ');
 const allVersions = () => [...Object.keys(META.versions), ...Object.keys(userVers), ...(S.esvKey ? ['esv'] : [])];
 const refStr = (b, c, v, ve) => `${ABBR[b]} ${c}:${v}${ve ? '-' + ve : ''}`;
 const longRef = (b, c, v) => `${META.books[b].ko} ${c}장${v ? ' ' + v + '절' : ''}`;
@@ -66,6 +78,13 @@ function loadBook(b) {
     bookCache.set(b, p);
   }
   return bookCache.get(b);
+}
+function loadCom(b) {
+  if (!comCache.has(b)) {
+    const p = getJSON(`data/m${String(b + 1).padStart(2, '0')}.json`).catch(() => { comCache.delete(b); return {}; });
+    comCache.set(b, p);
+  }
+  return comCache.get(b);
 }
 async function loadLex() {
   if (!LEX) {
@@ -90,7 +109,7 @@ async function verseText(ver, b, c, v) {
   if (userVers[ver]) return userVers[ver].books[b]?.[c - 1]?.[v - 1] ?? '';
   if (ver === 'esv') { const ch = await esvChapter(b, c); return ch?.[v - 1] ?? ''; }
   const bk = await loadBook(b);
-  return bk.t[ver]?.[c - 1]?.[v - 1] ?? '';
+  return (bk.t[ver]?.[c - 1]?.[v - 1] ?? '').replace(/[\u0001\u0002]/g, '');
 }
 async function chapterTexts(ver, b, c) {
   if (ver === 'krv') return KRV[b][c - 1] || [];
@@ -127,11 +146,11 @@ async function esvChapter(b, c) {
 function renderVers() {
   const vs = allVersions();
   $('#vers').innerHTML = vs.map(id => `<button data-v="${esc(id)}" class="${id === S.main ? 'on' : S.cmp.includes(id) ? 'cmp' : ''}" role="tab" aria-selected="${id === S.main}">${esc(versionName(id))}</button>`).join('')
-    + `<button data-add="1" title="역본 추가">＋ 역본</button>`;
+    + `<button data-add="1" title="ESV·개역개정·새번역·NASB 추가">＋ ESV·개역개정 등</button>`;
 }
 $('#vers').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.add) { openSheet('#settings'); renderSettings(); $('#impName').focus(); return; }
+  if (b.dataset.add) { openSheet('#settings'); renderSettings(); $('#impHead').scrollIntoView(); return; }
   S.main = b.dataset.v; S.cmp = S.cmp.filter(x => x !== S.main); store.set('main', S.main); store.set('cmp', S.cmp);
   renderVers(); renderChapter();
 });
@@ -146,16 +165,23 @@ async function renderChapter(keepScroll) {
   document.title = `${ABBR[b]} ${c} · 말씀 성경`;
   const main = await chapterTexts(S.main, b, c);
   const cmps = await Promise.all(S.cmp.map(id => chapterTexts(id, b, c)));
-  let orig = null;
-  if (S.inter) { try { orig = (await loadBook(b)).o[c - 1]; } catch {} }
+  let bd = null;
+  try { bd = await loadBook(b); } catch {}
+  const orig = S.inter && bd ? bd.o[c - 1] : null;
   if (tok !== renderToken) return;
+  const heads = {};
+  if (bd && S.head) for (const [hc, hv, ko, en] of bd.h || []) if (hc === c) (heads[hv] ||= []).push(isEnglish(S.main) ? en : ko);
+  let xi = 0;
   const n = Math.max(main.length, bk.vc[c - 1] || 0);
   const isHeb = b < 39;
-  let html = `<h1 class="ctitle">${esc(bk.ko)} ${c}장</h1><p class="csub">${esc(versionName(S.main))}${S.cmp.length ? ' · 대조 ' + S.cmp.map(versionName).map(esc).join(', ') : ''} · 절을 누르면 관주·원어·주석</p>`;
+  let html = `<h1 class="ctitle">${esc(bk.ko)} ${c}장</h1><p class="csub">${esc(VER_DESC[S.main] || versionName(S.main))}${S.cmp.length ? ' · 대조 ' + S.cmp.map(versionName).map(esc).join(', ') : ''} · <button class="intro" data-intro>${esc(bk.ko)} 개관·배경</button></p>`;
   for (let v = 1; v <= n; v++) {
     const h = S.hl[`${b}.${c}.${v}`];
-    html += `<span class="v${h ? ' h' + h : ''}${S.sel === v ? ' sel' : ''}" data-v="${v}" id="v${v}"><sup>${v}</sup>${esc(main[v - 1] || '')}`;
-    S.cmp.forEach((id, i) => { const t = cmps[i][v - 1]; if (t) html += `<span class="alt"><b>${esc(versionName(id))}</b>${esc(t)}</span>`; });
+    for (const t of heads[v] || []) html += `<h2 class="sec">${esc(t)}</h2>`;
+    const wj = S.red && bd ? bd.wj?.[`${c}:${v}`] : null;
+    const xs = S.xm && bd?.x[`${c}:${v}`] ? `<sup class="xm" data-xm="${v}" title="관주">${XM[xi++ % XM.length]}</sup>` : '';
+    html += `<span class="v${h ? ' h' + h : ''}${S.sel === v ? ' sel' : ''}" data-v="${v}" id="v${v}"><sup>${v}</sup>${verseHTML(S.main, main[v - 1] || '', wj)}${xs}`;
+    S.cmp.forEach((id, i) => { const t = cmps[i][v - 1]; if (t) html += `<span class="alt"><b>${esc(versionName(id))}</b>${verseHTML(id, t, S.red && bd ? bd.wj?.[`${c}:${v}`] : null)}</span>`; });
     if (orig && orig[v - 1]) html += `<span class="il ${isHeb ? 'he' : 'gk'}">${orig[v - 1].map(w => `<span><i>${esc(w[0])}</i><small>${esc(w[2])}</small></span>`).join('')}</span>`;
     html += `</span>`;
   }
@@ -168,6 +194,33 @@ async function renderChapter(keepScroll) {
   store.set('pos', [b, c]);
   loadBook(b).catch(() => {});
 }
+const XM = 'ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ';
+// 예수님 말씀(붉은 글씨). BSB carries exact marks; other versions use the BSB word positions.
+const SAY = /(대답하여 가라사대|가라사대|가라사되|이르시되|이르시기를|이르시니|말씀하시되|대답하시되|물으시되|부르시되|하시되|가로되|이르되)\s*/;
+const SAID = /\s(하시니라|하시더라|하시고|하시매|하신대|하시니|하셨더라|하시며|하시면서|하시는지라|하시도다|하심이라|하셨느니라|하시거늘)(?=[\s.,;]|$)/;
+function verseHTML(ver, text, wj) {
+  if (ver === 'bsb' || text.includes('\u0001')) {
+    return esc(text).replace(/\u0001/g, S.red ? '<span class="wj">' : '').replace(/\u0002/g, S.red ? '</span>' : '');
+  }
+  if (!wj) return esc(text);
+  const [fs, fe, full] = wj;
+  let a = 0, z = text.length;
+  if (!isEnglish(ver)) {
+    if (!(full && fs <= 0.02 && fe >= 0.98)) {
+      const m = text.match(SAY);
+      if (m && (fs > 0.02 || m.index < text.length * 0.4)) a = m.index + m[0].length;
+      else if (fs > 0.1) a = Math.round(text.length * fs);
+      if (fe < 0.97 || !full) { const r = text.slice(a).match(SAID); if (r) z = a + r.index; }
+    }
+  } else {
+    const words = text.split(/(\s+)/); const nw = Math.ceil(words.length / 2);
+    const ws = Math.round(fs * nw), we = Math.round(fe * nw);
+    let pos = 0, k = 0;
+    for (let i = 0; i < words.length; i++) { if (!/^\s+$/.test(words[i])) { if (k === ws) a = pos; if (k === we) { z = pos; break; } k++; } pos += words[i].length; }
+  }
+  if (a >= z) return esc(text);
+  return esc(text.slice(0, a)) + '<span class="wj">' + esc(text.slice(a, z)) + '</span>' + esc(text.slice(z));
+}
 function go(d) {
   let { b, c } = S; c += d;
   if (c < 1) { if (b === 0) return; b--; c = META.books[b].ch; }
@@ -178,6 +231,8 @@ $('#prev').onclick = () => go(-1);
 $('#next').onclick = () => go(1);
 $('#reader').addEventListener('click', e => {
   const g = e.target.closest('[data-go]'); if (g) return go(+g.dataset.go);
+  if (e.target.closest('[data-intro]')) { S.tab = 'g'; return selectVerse(S.sel || 1); }
+  const xm = e.target.closest('[data-xm]'); if (xm) { S.tab = 'x'; return selectVerse(+xm.dataset.xm); }
   const v = e.target.closest('.v'); if (!v) return;
   selectVerse(+v.dataset.v);
 });
@@ -224,7 +279,7 @@ async function renderPanel() {
   body.innerHTML = '<p class="empty">불러오는 중…</p>';
   const tok = ++panelToken;
   try {
-    const html = await ({ x: tabX, o: tabO, m: tabM, c: tabC })[S.tab](b, c, v);
+    const html = await ({ x: tabX, o: tabO, m: tabM, g: tabG, c: tabC })[S.tab](b, c, v);
     if (tok === panelToken) body.innerHTML = html;
   } catch (e) {
     console.error(e);
@@ -306,27 +361,52 @@ $('#pbody').addEventListener('click', e => {
 });
 
 async function tabM(b, c, v) {
-  const bk = await loadBook(b);
-  const avail = Object.keys(META.commentaries).filter(id => bk.m[id]);
+  const com = await loadCom(b);
+  const avail = Object.keys(META.commentaries).filter(id => com[id]);
   if (!avail.length) return '<p class="empty">이 책의 주석이 없습니다.</p>';
   if (!avail.includes(S.com)) S.com = avail[0];
-  const ch = bk.m[S.com]?.[c] || {};
-  const vs = Object.keys(ch.v || {}).map(Number).sort((a, z) => a - z);
-  let html = `<div class="com"><select id="comSel">${avail.map(id => `<option value="${id}" ${id === S.com ? 'selected' : ''}>${esc(META.commentaries[id])}</option>`).join('')}</select>`;
-  html += `<p class="hint">주석 원문은 영어입니다 (퍼블릭 도메인).</p>`;
-  const exact = ch.v?.[v];
-  const prevV = [...vs].reverse().find(n => n <= v);
-  if (exact) html += `<h5>${c}:${v}</h5><p>${linkRefs(exact)}</p>`;
-  else if (prevV) html += `<h5>${c}:${prevV}절부터</h5><p>${linkRefs(ch.v[prevV])}</p>`;
-  else if (ch.i) html += `<h5>${c}장 개요</h5><p>${linkRefs(ch.i)}</p>`;
-  else html += `<p class="empty">이 절에 대한 주석이 없습니다.</p>`;
-  const others = vs.filter(n => n !== v && n !== prevV);
-  if (others.length || (ch.i && (exact || prevV))) {
-    html += `<details><summary class="hint">${c}장의 다른 주석 보기 (${others.length + (ch.i && (exact || prevV) ? 1 : 0)})</summary>`;
-    if (ch.i && (exact || prevV)) html += `<h5>${c}장 개요</h5><p>${linkRefs(ch.i)}</p>`;
-    html += others.map(n => `<h5>${c}:${n}</h5><p>${linkRefs(ch.v[n])}</p>`).join('') + '</details>';
+  let html = `<div class="com"><div class="cpick">${avail.map(id => `<button data-com="${id}" class="${id === S.com ? 'on' : ''}">${esc(META.commentaries[id].split(' (')[0])}</button>`).join('')}</div>`;
+  html += `<p class="hint">${esc(META.commentaries[S.com])} · 개혁주의·장로교 전통 · 영어 원문(퍼블릭 도메인)</p>`;
+  const m = com[S.com];
+  if (S.com === 'gen') {
+    const ch = m.c?.[c] || {};
+    const notes = ch.v?.[v] || [];
+    html += notes.length ? `<h5>${c}:${v} 난외주</h5>` + notes.map(t => `<p>${linkRefs(t)}</p>`).join('') : `<p class="empty">이 절에는 난외주가 없습니다.</p>`;
+    if (ch.s) html += `<h5>${c}장 요약</h5><p>${esc(ch.s)}</p>`;
+    if (m.i) html += `<details><summary class="hint">이 책의 논지 (Argument)</summary><p>${esc(m.i)}</p></details>`;
+    return html + '</div>';
   }
+  const ch = m[c] || {};
+  const starts = Object.keys(ch).map(Number).sort((x, y) => x - y);
+  let st = [...starts].reverse().find(n => n <= v && ch[n][1] >= v) ?? [...starts].reverse().find(n => n <= v);
+  if (st == null) return html + `<p class="empty">${c}장의 이 절에 대한 주석이 없습니다.</p></div>`;
+  const [body, end] = ch[st];
+  html += `<h5 class="crange">${esc(ABBR[b])} ${c}:${st}${end > st ? '–' + end : ''} 해설</h5><div class="ctext">${body}</div>`;
+  const others = starts.filter(n => n !== st);
+  if (others.length) html += `<p class="hint">${c}장 다른 부분: ${others.map(n => `<button class="rl" data-ref="${b}.${c}.${n}">${c}:${n}${ch[n][1] > n ? '–' + ch[n][1] : ''}</button>`).join(' ')}</p>`;
   return html + '</div>';
+}
+let placeRe = null;
+function placesIn(text) {
+  if (!placeRe) {
+    const P = META.ko.particles;
+    placeRe = META.ko.places.map(p => new RegExp(`(?:^|[\\s“‘(])(?:${p.k.map(k => { const strict = k[0] === '!'; k = k.replace('!', ''); return k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (strict ? `(?=[${P}])` : `(?=[${P}]|[\\s,.;:!?)”’]|$)`); }).join('|')})`));
+  }
+  return META.ko.places.filter((p, i) => placeRe[i].test(text));
+}
+async function tabG(b, c, v) {
+  const info = META.ko.books[b];
+  const verse = KRV[b][c - 1][v - 1] || '';
+  const inVerse = placesIn(verse);
+  const inChap = placesIn(KRV[b][c - 1].join(' ')).filter(p => !inVerse.includes(p));
+  const pl = p => `<div class="place"><b>${esc(p.n)}</b><p>${esc(p.d)}</p></div>`;
+  let html = '';
+  if (inVerse.length) html += `<h5>이 절의 지명</h5>${inVerse.map(pl).join('')}`;
+  if (inChap.length) html += `<h5>${c}장에 나오는 지명</h5>${inChap.map(pl).join('')}`;
+  html += `<h5>${esc(info.n)} 개관</h5><dl class="intro">
+    <dt>저자</dt><dd>${esc(info.a)}</dd><dt>기록 연대</dt><dd>${esc(info.d)}</dd>
+    <dt>배경·지역</dt><dd>${esc(info.p)}</dd><dt>핵심 메시지</dt><dd>${esc(info.s)}</dd></dl>`;
+  return html + `<p class="hint">배경 해설은 개혁주의·전통적 견해를 바탕으로 이 앱에서 작성했습니다. 더 자세한 내용은 주석 탭(칼빈·매튜 헨리 등)을 보세요.</p>`;
 }
 const ENG = () => META.books.map(x => x.en);
 let refRe;
@@ -338,15 +418,16 @@ function linkRefs(text) {
     return bi < 0 ? m : `<button class="rl" data-ref="${bi}.${c}.${v}">${esc(refStr(bi, +c, +v))}</button>`;
   });
 }
-$('#pbody').addEventListener('change', e => {
-  if (e.target.id === 'comSel') { S.com = e.target.value; store.set('com', S.com); renderPanel(); }
+$('#pbody').addEventListener('click', e => {
+  const t = e.target.closest('[data-com]'); if (!t) return;
+  S.com = t.dataset.com; store.set('com2', S.com); renderPanel();
 });
 
 async function tabC(b, c, v) {
   const vs = allVersions();
   const texts = await Promise.all(vs.map(id => verseText(id, b, c, v).catch(() => '')));
   let html = vs.map((id, i) => texts[i] ? `<div class="cmp"><b>${esc(versionName(id))}</b><p>${esc(texts[i])}</p></div>` : '').join('');
-  if (Object.keys(userVers).length === 0) html += `<p class="hint">개역개정·새번역·NASB·ESV 등은 설정 › 역본 가져오기로 추가할 수 있습니다.</p>`;
+  if (Object.keys(userVers).length === 0) html += `<p class="hint">ASV는 1901년 미국표준역으로 ESV와 다른 역본입니다. 개역개정·새번역·NASB·ESV는 저작권 때문에 기본 포함되지 않으며, 설정 › 역본 가져오기로 추가할 수 있습니다.</p>`;
   return html;
 }
 
@@ -418,10 +499,12 @@ $('#openSettings').onclick = () => { renderSettings(); openSheet('#settings'); }
 function applyFs() { document.documentElement.style.setProperty('--fs', S.fs + 'px'); }
 function renderSettings() {
   $('#fs').value = S.fs; $('#inter').checked = S.inter; $('#esvKey').value = S.esvKey;
+  $('#optHead').checked = S.head; $('#optRed').checked = S.red; $('#optXm').checked = S.xm;
   $('#cmpList').innerHTML = allVersions().filter(id => id !== S.main).map(id => `<label><input type="checkbox" value="${esc(id)}" ${S.cmp.includes(id) ? 'checked' : ''}> ${esc(versionName(id))}</label>`).join('') || '<span class="hint">추가된 역본이 없습니다.</span>';
   $('#impList').innerHTML = Object.entries(userVers).map(([id, x]) => `<div class="row"><span class="grow">${esc(x.name)} <span class="hint">(${x.count}절)</span></span><button data-del="${esc(id)}">삭제</button></div>`).join('');
 }
 $('#fs').oninput = e => { S.fs = +e.target.value; store.set('fs', S.fs); applyFs(); };
+for (const [id, k] of [['optHead', 'head'], ['optRed', 'red'], ['optXm', 'xm']]) $('#' + id).onchange = e => { S[k] = e.target.checked; store.set(k, S[k]); renderChapter(true); };
 $('#inter').onchange = e => { S.inter = e.target.checked; store.set('inter', S.inter); renderChapter(true); };
 $('#cmpList').onchange = () => { S.cmp = [...document.querySelectorAll('#cmpList input:checked')].map(x => x.value); store.set('cmp', S.cmp); renderVers(); renderChapter(true); };
 $('#esvSave').onclick = () => { S.esvKey = $('#esvKey').value.trim(); store.set('esvKey', S.esvKey); esvCache.clear(); if (!S.esvKey) { S.cmp = S.cmp.filter(x => x !== 'esv'); if (S.main === 'esv') S.main = 'krv'; } renderVers(); renderSettings(); renderChapter(true); toast(S.esvKey ? 'ESV 키를 저장했습니다' : 'ESV 키를 지웠습니다'); };
@@ -502,7 +585,7 @@ window.addEventListener('hashchange', () => {
 (async () => {
   applyFs();
   try {
-    META = await (await fetch('data/meta.json')).json();
+    META = await getJSON('data/meta.json');
     KRV = await getJSON('data/krv.json', n => { $('#loading').textContent = `개역한글 본문을 불러오는 중… ${(n / 1048576).toFixed(1)} MB`; });
   } catch (e) {
     $('#loading').textContent = '성경 데이터를 불러오지 못했습니다. 새로고침해 주세요.';
